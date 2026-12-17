@@ -1,0 +1,35 @@
+[project]
+name = "nutrivision-backend"
+version = "1.0.0"
+description = "NutriVision AI FastAPI backend with PyMongo Async, Python Nutrition Engine, and AI Food Vision"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "pydantic-settings>=2.6.0,<3.0.0",
+    "email-validator>=2.2.0,<3.0.0",
+    "pymongo>=4.10.0,<5.0.0",
+    "argon2-cffi>=23.1.0,<26.0.0",
+    "PyJWT>=2.9.0,<3.0.0",
+    "pandas>=2.2.0,<3.0.0",
+    "numpy>=2.1.0,<3.0.0",
+    "httpx>=0.27.0,<1.0.0",
+    "python-multipart>=0.0.12,<1.0.0",
+    "pillow>=11.0.0,<13.0.0",
+    "cloudinary>=1.41.0,<2.0.0",
+    "boto3>=1.35.0,<2.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.0,<10.0.0",
+    "pytest-asyncio>=0.24.0,<2.0.0",
+    "asgi-lifespan>=2.1.0,<3.0.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

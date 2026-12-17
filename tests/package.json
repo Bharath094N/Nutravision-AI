@@ -1,0 +1,13 @@
+{
+  "name": "nutrivision-e2e-tests",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "test:backend": "node e2e/run-backend-tests.mjs",
+    "test:e2e": "node e2e/run-acceptance.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.51.1",
+    "mongodb-memory-server": "^10.1.4"
+  }
+}

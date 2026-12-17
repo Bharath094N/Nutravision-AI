@@ -1,0 +1,76 @@
+{
+  "expo": {
+    "name": "NutriVision AI",
+    "slug": "nutrivision-ai",
+    "scheme": "nutrivision",
+    "version": "2.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "automatic",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#059669"
+    },
+    "ios": {
+      "bundleIdentifier": "com.nutrivision.ai",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "NutriVision AI uses your camera to scan meals, packaged barcodes, and provide optional live exercise form guidance.",
+        "NSPhotoLibraryUsageDescription": "NutriVision AI accesses your photo library so you can upload existing food images for nutritional analysis.",
+        "NSUserNotificationsUsageDescription": "Optional reminders for meals, hydration, workouts, and weekly nutrition or fitness summaries."
+      }
+    },
+    "android": {
+      "package": "com.nutrivision.ai",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#059669",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.POST_NOTIFICATIONS"
+      ],
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ],
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-asset",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow NutriVision AI to capture meal photographs, scan barcodes, and analyze exercise form.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow NutriVision AI to select food photos from your gallery for nutrition analysis."
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "color": "#059669"
+        }
+      ],
+      "./plugins/withCleartextTraffic"
+    ]
+  }
+}

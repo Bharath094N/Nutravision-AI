@@ -1,0 +1,60 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+build/
+.turbo/
+next-env.d.ts
+playwright-report/
+test-results/
+
+# Environments & Secrets
+.env
+.env.local
+.env.staging
+.env.production
+.env.*.local
+*.pem
+*.key
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision
+
+# Mobile / Android / iOS build outputs & caches
+*.apk
+*.aab
+*.egg-info/
+mobile-app/.expo/
+mobile-app/dist*/
+mobile-app/android/app/build/
+mobile-app/android/.gradle/
+mobile-app/android/local.properties
+mobile-app/ios/
+
+# Local Storage / Temp / Logs
+storage/
+backend/storage/
+.dev-data/
+tests/.mongo-*
+tests/.pw-browsers/
+tests/test-results/
+playwright-report/
+test-results/
+*.log
+*.tsbuildinfo
+.cxx/
+.DS_Store
+Thumbs.db
