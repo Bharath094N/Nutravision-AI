@@ -82,7 +82,11 @@ function AuthAndOfflineCoordinator() {
     const authLeaf = inAuthGroup ? segs[1] : undefined;
     const isPublicAuthPage =
       inAuthGroup &&
-      (authLeaf === "login" || authLeaf === "register" || authLeaf === "forgot-password");
+      (authLeaf === "login" ||
+        authLeaf === "register" ||
+        authLeaf === "forgot-password" ||
+        authLeaf === "reset-password" ||
+        authLeaf === "verify-email");
     const isRoot = segs.length === 0 || segs[0] === "index";
 
     if (!user) {
@@ -93,13 +97,13 @@ function AuthAndOfflineCoordinator() {
     }
 
     if (!user.onboarding_completed) {
-      if (!(inAuthGroup && authLeaf === "onboarding")) {
+      if (!(inAuthGroup && (authLeaf === "onboarding" || authLeaf === "verify-email"))) {
         router.replace("/(auth)/onboarding");
       }
       return;
     }
 
-    if (inAuthGroup || isRoot) {
+    if ((inAuthGroup && authLeaf !== "verify-email") || isRoot) {
       router.replace("/(tabs)/home");
     }
   }, [user, status, hydrating, segments, router]);

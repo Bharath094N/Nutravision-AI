@@ -16,6 +16,7 @@
       "bundleIdentifier": "com.nutrivision.ai",
       "supportsTablet": true,
       "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
         "NSCameraUsageDescription": "NutriVision AI uses your camera to scan meals, packaged barcodes, and provide optional live exercise form guidance.",
         "NSPhotoLibraryUsageDescription": "NutriVision AI accesses your photo library so you can upload existing food images for nutritional analysis.",
         "NSUserNotificationsUsageDescription": "Optional reminders for meals, hydration, workouts, and weekly nutrition or fitness summaries."

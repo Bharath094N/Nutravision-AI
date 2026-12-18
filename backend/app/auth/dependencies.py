@@ -37,11 +37,12 @@ def issue_auth_tokens(
     user_id: str,
     role: str,
     portal: PortalType,
+    token_version: int = 0,
 ) -> tuple[str, str, str]:
     """Create access/refresh JWTs, set HTTP-only cookies, and return (access_token, refresh_token, csrf_token)."""
     settings = get_settings()
-    access_token = create_access_token(subject=user_id, role=role, portal=portal)
-    refresh_token = create_refresh_token(subject=user_id, role=role, portal=portal)
+    access_token = create_access_token(subject=user_id, role=role, portal=portal, token_version=token_version)
+    refresh_token = create_refresh_token(subject=user_id, role=role, portal=portal, token_version=token_version)
     csrf_token = generate_csrf_token()
 
     if portal == "admin":
@@ -175,12 +176,18 @@ async def revoke_portal_sessions(
     db: AsyncDatabase,
     user_id: ObjectId,
     portal: PortalType | None = None,
+    bump_token_version: bool = False,
 ) -> None:
-    """Revoke all active refresh sessions for a user (optionally scoped to one portal)."""
+    """Revoke all active refresh sessions and optionally bump token_version to invalidate active access JWTs."""
     flt: dict[str, Any] = {"user_id": user_id, "revoked_at": None}
     if portal is not None:
         flt["portal"] = portal
     await db[Collections.REFRESH_TOKENS].update_many(flt, {"$set": {"revoked_at": utc_now()}})
+    if bump_token_version:
+        await db[Collections.USERS].update_one(
+            {"_id": user_id},
+            {"$inc": {"token_version": 1}, "$set": {"updated_at": utc_now()}},
+        )
 
 
 async def atomic_consume_refresh_token(
@@ -201,7 +208,7 @@ async def atomic_consume_refresh_token(
     if not token_rec:
         existed = await db[Collections.REFRESH_TOKENS].find_one({"jti": str(jti), "portal": portal})
         if existed and existed.get("revoked_at") is not None:
-            await revoke_portal_sessions(db, user_id, portal)
+            await revoke_portal_sessions(db, user_id, portal, bump_token_version=True)
             clear_auth_cookies(response, portal)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
@@ -256,6 +263,11 @@ async def get_current_user(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is suspended or inactive.",
         )
+    if int(payload.get("tv", 0)) < int(user.get("token_version", 0)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session has been revoked. Please sign in again.",
+        )
     return user
 
 
@@ -305,6 +317,11 @@ async def get_current_admin(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Administrator access revoked or inactive.",
+        )
+    if int(payload.get("tv", 0)) < int(admin.get("token_version", 0)):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Administrator session has been revoked.",
         )
     return admin
 

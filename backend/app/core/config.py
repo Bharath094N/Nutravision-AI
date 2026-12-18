@@ -54,6 +54,8 @@ class Settings(BaseSettings):
 
     # Protected Admin Bootstrap
     ADMIN_BOOTSTRAP_SECRET: str = ""
+    REQUIRE_EMAIL_VERIFICATION: bool = False
+    MOBILE_APP_SCHEME: str = "nutrivision"
 
     # CORS
     USER_PORTAL_ORIGIN: str = "http://localhost:3000"

@@ -682,16 +682,24 @@ export default function ProfileAndSettingsScreen() {
         <PrimaryButton title="Submit Support Ticket" variant="secondary" loading={saving} onPress={() => void handleSendSupport()} />
       </Card>
 
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <View style={{ flex: 1 }}>
-          <PrimaryButton
-            testID="profile-logout-button"
-            title="Log Out Securely"
-            variant="danger"
-            onPress={() => void logout()}
-          />
+      <View style={{ gap: 10 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+          <View style={{ flex: 1 }}>
+            <PrimaryButton
+              testID="profile-logout-button"
+              title="Log Out Securely"
+              variant="danger"
+              onPress={() => void logout(false)}
+            />
+          </View>
+          <LogOut size={18} color={colors.rose} />
         </View>
-        <LogOut size={18} color={colors.rose} />
+        <PrimaryButton
+          testID="profile-logout-all-button"
+          title="Log Out Everywhere (All Devices)"
+          variant="outline"
+          onPress={() => void logout(true)}
+        />
       </View>
     </ScreenContainer>
   );

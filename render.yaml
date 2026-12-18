@@ -19,6 +19,18 @@ services:
         generateValue: true
       - key: ADMIN_BOOTSTRAP_SECRET
         generateValue: true
+      - key: REQUIRE_EMAIL_VERIFICATION
+        value: "false"
+      - key: MOBILE_APP_SCHEME
+        value: nutrivision
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE

@@ -62,4 +62,4 @@ See [mobile-app/README.md](mobile-app/README.md) for physical-device API URL set
 - **Full Cross-Portal E2E Acceptance (Workflows A, B, C, D in Playwright)**:
   `cd tests && node e2e/run-acceptance.mjs`
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md), [docs/AI_AND_3D_GUIDE.md](docs/AI_AND_3D_GUIDE.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and [docs/RENDER_AND_MONGODB_DEPLOY.md](docs/RENDER_AND_MONGODB_DEPLOY.md) for complete reference guides.
+See [docs/AUTHENTICATION_SETUP.md](docs/AUTHENTICATION_SETUP.md), [docs/SECURITY.md](docs/SECURITY.md), [docs/DEPLOYMENT_GUIDE.md](docs/DEPLOYMENT_GUIDE.md), [docs/TESTING_REPORT.md](docs/TESTING_REPORT.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/DATABASE_SCHEMA.md](docs/DATABASE_SCHEMA.md), [docs/AI_AND_3D_GUIDE.md](docs/AI_AND_3D_GUIDE.md), [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md), and [docs/RENDER_AND_MONGODB_DEPLOY.md](docs/RENDER_AND_MONGODB_DEPLOY.md) for complete reference guides.

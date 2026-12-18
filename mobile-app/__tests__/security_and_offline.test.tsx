@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, jest, test } from "@jest/globals";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { fireEvent, render, waitFor } from "@testing-library/react-native";
 import axios from "axios";
 import * as SecureStore from "expo-secure-store";
+import React from "react";
+import LoginScreen from "@/app/(auth)/login";
 import { checkBackendHealth, clearPublicGetCache, resolveBackendMediaUrl, http } from "@/services/api";
 import { tokenStorage } from "@/services/secureStorage";
 import { useAuthStore } from "@/store/authStore";
@@ -14,6 +17,7 @@ describe("NutriVision AI Mobile Security, Offline Auth & Cross-User Isolation", 
     await tokenStorage.setRememberSession(true);
     await tokenStorage.clearAll();
     await useOfflineStore.getState().resetStoreForLogout();
+    useAuthStore.setState({ user: null, status: "logged_out", hydrating: false, errorMessage: null });
   });
 
   test("offline startup preserves session and tokens on network error instead of logging out", async () => {
@@ -149,5 +153,52 @@ describe("NutriVision AI Mobile Security, Offline Auth & Cross-User Isolation", 
     expect(probe.message).toMatch(/free cloud hosting/i);
     expect(probe.message).not.toMatch(/Windows Firewall/i);
     getSpy.mockRestore();
+  });
+
+  test("same-page Sign In and Create Account tabs toggle cleanly and validate weak passwords", async () => {
+    const { getByTestId, getByPlaceholderText, findByText, queryByTestId } = await render(<LoginScreen />);
+
+    expect(getByTestId("login-submit-btn")).toBeTruthy();
+    await fireEvent.changeText(getByPlaceholderText("you@example.com"), "client@nutrivision.ai");
+
+    await fireEvent.press(getByTestId("auth-tab-register"));
+    expect(await findByText("Create Your Account")).toBeTruthy();
+    expect(getByTestId("register-submit-btn")).toBeTruthy();
+    expect(queryByTestId("login-submit-btn")).toBeNull();
+    // Shared email persists smoothly across in-place tab switch
+    expect(getByPlaceholderText("you@example.com").props.value).toBe("client@nutrivision.ai");
+
+    await fireEvent.changeText(getByPlaceholderText("Aarav Sharma"), "Bharath");
+    await fireEvent.changeText(getByPlaceholderText("Min 8 chars, letters + numbers"), "password123");
+    await fireEvent.changeText(getByPlaceholderText("Repeat password"), "password123");
+    expect(await findByText(/Common passwords are blocked/i)).toBeTruthy();
+
+    await fireEvent.press(getByTestId("register-toggle-password"));
+    await fireEvent(getByTestId("register-terms-switch"), "valueChange", true);
+    await fireEvent.press(getByTestId("register-submit-btn"));
+    expect(await findByText(/common passwords are not permitted/i)).toBeTruthy();
+
+    await fireEvent.press(getByTestId("auth-tab-login"));
+    expect(await findByText("Welcome Back")).toBeTruthy();
+    expect(getByTestId("login-submit-btn")).toBeTruthy();
+  });
+
+  test("logout(true) sends all_devices=true for global revocation", async () => {
+    const reqSpy = jest.spyOn(http, "request").mockResolvedValueOnce({ data: { message: "Revoked all" } } as never);
+    await tokenStorage.saveTokens("acc-all-1", "ref-all-1");
+    await useAuthStore.getState().logout(true);
+
+    await waitFor(() => {
+      expect(reqSpy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: "/auth/logout",
+          method: "POST",
+          data: expect.objectContaining({ all_devices: true }),
+        })
+      );
+    });
+    expect(useAuthStore.getState().status).toBe("logged_out");
+    expect(await tokenStorage.getAccessToken()).toBeNull();
+    reqSpy.mockRestore();
   });
 });

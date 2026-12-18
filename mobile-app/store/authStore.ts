@@ -50,7 +50,7 @@ interface AuthState {
   loginWithPassword: (creds: LoginCredentials) => Promise<UserSummary>;
   registerAccount: (payload: RegisterPayload) => Promise<UserSummary>;
   hydrateSession: () => Promise<void>;
-  logout: () => Promise<void>;
+  logout: (allDevices?: boolean) => Promise<void>;
 }
 
 async function clearClientSessionState(): Promise<void> {
@@ -301,12 +301,16 @@ export const useAuthStore = create<AuthState>((set) => ({
     }
   },
 
-  logout: async () => {
+  logout: async (allDevices = false) => {
     const refreshToken = await tokenStorage.getRefreshToken();
+    const logoutPayload: Record<string, unknown> = refreshToken ? { refresh_token: refreshToken } : {};
+    if (allDevices) {
+      logoutPayload.all_devices = true;
+    }
     try {
       await apiRequest("/auth/logout", {
         method: "POST",
-        data: refreshToken ? { refresh_token: refreshToken } : {},
+        data: logoutPayload,
       });
     } catch {
       // Clear local credentials cleanly even offline or if token already expired

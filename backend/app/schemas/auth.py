@@ -5,9 +5,29 @@ import re
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
 
+_COMMON_WEAK_PASSWORDS = frozenset(
+    {
+        "password1",
+        "password12",
+        "password123",
+        "12345678",
+        "123456789",
+        "1234567890",
+        "qwerty123",
+        "abc12345",
+        "welcome1",
+        "pass1234",
+        "admin123",
+        "letmein1",
+    }
+)
+
+
 def _validate_password_strength(value: str) -> str:
     if len(value) < 8:
         raise ValueError("Password must be at least 8 characters long.")
+    if value.strip().lower() in _COMMON_WEAK_PASSWORDS:
+        raise ValueError("Password is too common. Please choose a stronger, unique password.")
     if not re.search(r"[A-Za-z]", value) or not re.search(r"\d", value):
         raise ValueError("Password must include at least one letter and one number.")
     return value
@@ -84,6 +104,7 @@ class RefreshTokenRequest(BaseModel):
 
 class LogoutRequest(BaseModel):
     refresh_token: str | None = None
+    all_devices: bool = False
 
 
 class ForgotPasswordRequest(BaseModel):

@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
 import secrets
+from urllib.parse import quote
 
 from bson import ObjectId
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Request, Response, status
@@ -12,6 +13,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from pymongo.errors import DuplicateKeyError
 
 from app.auth.dependencies import (
+    _extract_bearer,
     atomic_consume_refresh_token,
     clear_auth_cookies,
     enforce_cookie_csrf,
@@ -22,6 +24,7 @@ from app.auth.dependencies import (
 )
 from app.auth.rate_limit import auth_rate_limiter
 from app.auth.security import (
+    decode_access_token,
     decode_refresh_token,
     hash_password_async,
     needs_rehash,
@@ -72,6 +75,7 @@ def _to_user_summary(user: dict) -> UserSummaryResponse:
 @router.post("/register", response_model=AuthSessionResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(
     payload: UserRegisterRequest,
+    background_tasks: BackgroundTasks,
     request: Request,
     response: Response,
     db: AsyncDatabase = Depends(get_database),
@@ -116,6 +120,7 @@ async def register_user(
         "is_verified": False,
         "email_verified": False,
         "onboarding_completed": False,
+        "token_version": 0,
         "failed_login_attempts": 0,
         "locked_until": None,
         "last_login_at": now,
@@ -188,7 +193,36 @@ async def register_user(
             detail="An account with this email already exists.",
         )
 
-    access_token, refresh_token, csrf_token = issue_auth_tokens(response, str(user_id), "user", "user")
+    if settings.REQUIRE_EMAIL_VERIFICATION or is_email_configured():
+        verify_code = str(secrets.randbelow(900000) + 100000)
+        verify_hash = hashlib.sha256(verify_code.encode("utf-8")).hexdigest()
+        await db[Collections.USERS].update_one(
+            {"_id": user_id},
+            {
+                "$set": {
+                    "email_verify_code_hash": verify_hash,
+                    "email_verify_expires_at": now + timedelta(minutes=15),
+                    "email_verify_attempts": 0,
+                }
+            },
+        )
+        if is_email_configured():
+            deep_link = f"{settings.MOBILE_APP_SCHEME}://verify-email?code={verify_code}"
+            background_tasks.add_task(
+                send_transactional_email,
+                to_email=email,
+                subject="Verify your NutriVision AI email",
+                body=(
+                    f"Hello {user_doc['full_name']},\n\n"
+                    f"Your NutriVision AI verification code is: {verify_code}\n"
+                    f"Or tap in mobile app: {deep_link}\n"
+                    "This code expires in 15 minutes."
+                ),
+            )
+
+    access_token, refresh_token, csrf_token = issue_auth_tokens(
+        response, str(user_id), "user", "user", token_version=0
+    )
     await persist_refresh_token(db, user_id, refresh_token, "user", request)
     is_mobile = request.headers.get("x-client-type", "").lower() == "mobile"
     return AuthSessionResponse(
@@ -262,6 +296,12 @@ async def login_user(
             detail="Administrators must sign in through the Admin Portal.",
         )
 
+    if settings.REQUIRE_EMAIL_VERIFICATION and not (user.get("is_verified") or user.get("email_verified")):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please verify your email address before signing in.",
+        )
+
     update_login: dict = {
         "failed_login_attempts": 0,
         "locked_until": None,
@@ -272,7 +312,10 @@ async def login_user(
         update_login["password_hash"] = await hash_password_async(payload.password)
 
     auth_rate_limiter.reset(f"user_login:{client_ip}:{email}")
-    access_token, refresh_token, csrf_token = issue_auth_tokens(response, str(user["_id"]), user["role"], "user")
+    tv = int(user.get("token_version", 0))
+    access_token, refresh_token, csrf_token = issue_auth_tokens(
+        response, str(user["_id"]), user["role"], "user", token_version=tv
+    )
     await asyncio.gather(
         db[Collections.USERS].update_one({"_id": user["_id"]}, {"$set": update_login}),
         persist_refresh_token(db, user["_id"], refresh_token, "user", request),
@@ -321,7 +364,10 @@ async def refresh_user_session(
         clear_auth_cookies(response, "user")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User account unavailable.")
 
-    access_token, new_refresh, csrf_token = issue_auth_tokens(response, str(user["_id"]), user["role"], "user")
+    tv = int(user.get("token_version", 0))
+    access_token, new_refresh, csrf_token = issue_auth_tokens(
+        response, str(user["_id"]), user["role"], "user", token_version=tv
+    )
     new_jti = await persist_refresh_token(db, uid, new_refresh, "user", request)
     await db[Collections.REFRESH_TOKENS].update_one(
         {"_id": token_rec["_id"]},
@@ -352,15 +398,42 @@ async def logout_user(
     cookie_token = request.cookies.get(settings.USER_REFRESH_COOKIE)
     enforce_cookie_csrf(request, settings.USER_CSRF_COOKIE, bool(cookie_token), bool(body_token))
     refresh_token = body_token or cookie_token
+    all_devices = bool(payload_body and payload_body.all_devices)
+    revoked_uid: ObjectId | None = None
     if refresh_token:
         decoded = decode_refresh_token(refresh_token)
-        if decoded and decoded.get("jti"):
-            await db[Collections.REFRESH_TOKENS].update_one(
-                {"jti": str(decoded["jti"]), "revoked_at": None},
-                {"$set": {"revoked_at": utc_now()}},
-            )
+        if decoded:
+            if decoded.get("sub") and ObjectId.is_valid(str(decoded["sub"])):
+                revoked_uid = ObjectId(str(decoded["sub"]))
+            if decoded.get("jti"):
+                await db[Collections.REFRESH_TOKENS].update_one(
+                    {"jti": str(decoded["jti"]), "revoked_at": None},
+                    {"$set": {"revoked_at": utc_now()}},
+                )
+    if all_devices:
+        if revoked_uid is None:
+            bearer = _extract_bearer(request) or request.cookies.get(settings.USER_ACCESS_COOKIE)
+            acc_payload = decode_access_token(bearer) if bearer else None
+            if acc_payload and ObjectId.is_valid(str(acc_payload.get("sub", ""))):
+                revoked_uid = ObjectId(str(acc_payload["sub"]))
+        if revoked_uid is not None:
+            await revoke_portal_sessions(db, revoked_uid, portal="user", bump_token_version=True)
     clear_auth_cookies(response, "user")
-    return MessageResponse(message="Logged out successfully.")
+    return MessageResponse(
+        message="Signed out of all devices cleanly." if all_devices else "Logged out successfully."
+    )
+
+
+@router.post("/logout-all", response_model=MessageResponse)
+async def logout_all_devices(
+    response: Response,
+    current_user: dict = Depends(get_current_user),
+    db: AsyncDatabase = Depends(get_database),
+) -> MessageResponse:
+    """Revoke every active session (access + refresh tokens) across all devices for this user."""
+    await revoke_portal_sessions(db, current_user["_id"], portal="user", bump_token_version=True)
+    clear_auth_cookies(response, "user")
+    return MessageResponse(message="Signed out of all devices cleanly.")
 
 
 @router.get("/me", response_model=AuthSessionResponse)
@@ -416,6 +489,7 @@ async def send_email_verification(
 
     configured = is_email_configured()
     if configured:
+        deep_link = f"{settings.MOBILE_APP_SCHEME}://verify-email?code={raw_code}"
         background_tasks.add_task(
             send_transactional_email,
             to_email=current_user["email"],
@@ -423,6 +497,7 @@ async def send_email_verification(
             body=(
                 f"Hello {current_user.get('full_name', '')},\n\n"
                 f"Your NutriVision AI verification code is: {raw_code}\n"
+                f"Or tap in mobile app: {deep_link}\n"
                 "This code expires in 15 minutes."
             ),
         )
@@ -536,7 +611,7 @@ async def change_user_password(
             {"_id": current_user["_id"]},
             {"$set": {"password_hash": new_hash, "updated_at": utc_now()}},
         ),
-        revoke_portal_sessions(db, current_user["_id"]),
+        revoke_portal_sessions(db, current_user["_id"], bump_token_version=True),
     )
     return MessageResponse(message="Password updated successfully.")
 
@@ -577,13 +652,15 @@ async def forgot_user_password(
             },
         )
         if configured:
+            deep_link = f"{settings.MOBILE_APP_SCHEME}://reset-password?email={quote(user['email'])}&code={raw_code}"
             background_tasks.add_task(
                 send_transactional_email,
                 to_email=user["email"],
                 subject="NutriVision AI Password Reset Code",
                 body=(
                     f"Hello {user.get('full_name', '')},\n\n"
-                    f"Use this 6-digit password reset code within 15 minutes: {raw_code}"
+                    f"Use this 6-digit password reset code within 15 minutes: {raw_code}\n"
+                    f"Or open directly in NutriVision AI mobile app: {deep_link}"
                 ),
             )
         if settings.APP_ENV in ("development", "test"):
@@ -678,6 +755,6 @@ async def reset_user_password(
                 },
             },
         ),
-        revoke_portal_sessions(db, user["_id"]),
+        revoke_portal_sessions(db, user["_id"], bump_token_version=True),
     )
     return MessageResponse(message="Password has been reset successfully. You can now sign in.")

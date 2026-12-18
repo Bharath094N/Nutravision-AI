@@ -125,7 +125,8 @@ async def login_admin(
         update_login["password_hash"] = await hash_password_async(payload.password)
 
     auth_rate_limiter.reset(f"admin_login:{client_ip}:{email}")
-    _, refresh_token, csrf_token = issue_auth_tokens(response, str(user["_id"]), user["role"], "admin")
+    tv = int(user.get("token_version", 0))
+    _, refresh_token, csrf_token = issue_auth_tokens(response, str(user["_id"]), user["role"], "admin", token_version=tv)
     await asyncio.gather(
         db[Collections.USERS].update_one({"_id": user["_id"]}, {"$set": update_login}),
         persist_refresh_token(db, user["_id"], refresh_token, "admin", request),
@@ -176,7 +177,8 @@ async def refresh_admin_session(
         clear_auth_cookies(response, "admin")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Administrator access unavailable.")
 
-    _, new_refresh, csrf_token = issue_auth_tokens(response, str(admin["_id"]), admin["role"], "admin")
+    tv = int(admin.get("token_version", 0))
+    _, new_refresh, csrf_token = issue_auth_tokens(response, str(admin["_id"]), admin["role"], "admin", token_version=tv)
     new_jti = await persist_refresh_token(db, uid, new_refresh, "admin", request)
     await db[Collections.REFRESH_TOKENS].update_one(
         {"_id": token_rec["_id"]},

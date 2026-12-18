@@ -405,3 +405,236 @@ async def test_client_registration_login_and_restart_persistence(security_env):
         )
         assert ref.status_code == 200, ref.text
         assert ref.json()["access_token"] and ref.json()["refresh_token"] != refresh_token
+
+
+@pytest.mark.asyncio
+async def test_weak_password_blocklist_and_non_enumerating_recovery(security_env):
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        weak_reg = await client.post(
+            "/api/v1/auth/register",
+            headers={"X-Client-Type": "mobile"},
+            json={
+                "full_name": "Weak Pass User",
+                "email": "weakpass@example.com",
+                "password": "password123",
+                "accepted_terms": True,
+            },
+        )
+        assert weak_reg.status_code == 422
+
+        # Unknown account MUST receive identical generic 200 message without leaking existence
+        unknown_fp = await client.post(
+            "/api/v1/auth/forgot-password",
+            json={"email": "definitely-not-registered-999@example.com"},
+        )
+        assert unknown_fp.status_code == 200
+        body = unknown_fp.json()
+        assert body["dev_reset_code"] is None
+        assert "if an active user account matches" in body["message"].lower()
+
+
+@pytest.mark.asyncio
+async def test_require_email_verification_and_expired_code_rejection(security_env, monkeypatch):
+    from datetime import timedelta
+    from app.models.common import utc_now
+
+    _, db = security_env
+    monkeypatch.setenv("REQUIRE_EMAIL_VERIFICATION", "true")
+    get_settings.cache_clear()
+
+    try:
+        transport = ASGITransport(app=app)
+        async with AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+            reg = await client.post(
+                "/api/v1/auth/register",
+                headers={"X-Client-Type": "mobile"},
+                json={
+                    "full_name": "Verify Flow",
+                    "email": "verifyflow@example.com",
+                    "password": "StrongPass99!",
+                    "accepted_terms": True,
+                },
+            )
+            assert reg.status_code == 201, reg.text
+            access_token = reg.json()["access_token"]
+            user_id = ObjectId(reg.json()["user"]["id"])
+
+            # Unverified user blocked when REQUIRE_EMAIL_VERIFICATION=true
+            blocked_login = await client.post(
+                "/api/v1/auth/login",
+                headers={"X-Client-Type": "mobile"},
+                json={"email": "verifyflow@example.com", "password": "StrongPass99!"},
+            )
+            assert blocked_login.status_code == 403
+
+            send_ver = await client.post(
+                "/api/v1/auth/send-verification",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            assert send_ver.status_code == 200
+            ver_code = send_ver.json()["dev_verification_code"]
+            assert ver_code and len(ver_code) == 6
+
+            # Expired code must fail with HTTP 400
+            await db[Collections.USERS].update_one(
+                {"_id": user_id},
+                {"$set": {"email_verify_expires_at": utc_now() - timedelta(minutes=2)}},
+            )
+            expired_res = await client.post(
+                "/api/v1/auth/verify-email",
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={"code": ver_code},
+            )
+            assert expired_res.status_code == 400
+
+            # Request fresh code and verify cleanly
+            auth_rate_limiter.clear_all()
+            send_ver_2 = await client.post(
+                "/api/v1/auth/send-verification",
+                headers={"Authorization": f"Bearer {access_token}"},
+            )
+            ver_code_2 = send_ver_2.json()["dev_verification_code"]
+            ok_ver = await client.post(
+                "/api/v1/auth/verify-email",
+                headers={"Authorization": f"Bearer {access_token}"},
+                json={"code": ver_code_2},
+            )
+            assert ok_ver.status_code == 200
+            assert ok_ver.json()["user"]["is_verified"] is True
+
+            ok_login = await client.post(
+                "/api/v1/auth/login",
+                headers={"X-Client-Type": "mobile"},
+                json={"email": "verifyflow@example.com", "password": "StrongPass99!"},
+            )
+            assert ok_login.status_code == 200
+    finally:
+        monkeypatch.delenv("REQUIRE_EMAIL_VERIFICATION", raising=False)
+        get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_logout_all_and_reset_password_cryptographic_revocation(security_env):
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        reg = await client.post(
+            "/api/v1/auth/register",
+            headers={"X-Client-Type": "mobile"},
+            json={
+                "full_name": "Multi Device",
+                "email": "multidev@example.com",
+                "password": "InitPass88!",
+                "accepted_terms": True,
+            },
+        )
+        assert reg.status_code == 201
+        tok_dev1 = reg.json()["access_token"]
+
+        login2 = await client.post(
+            "/api/v1/auth/login",
+            headers={"X-Client-Type": "mobile"},
+            json={"email": "multidev@example.com", "password": "InitPass88!"},
+        )
+        assert login2.status_code == 200
+        tok_dev2 = login2.json()["access_token"]
+        ref_dev2 = login2.json()["refresh_token"]
+
+        assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_dev1}"})).status_code == 200
+        assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_dev2}"})).status_code == 200
+
+        # Global logout immediately invalidates active access tokens across all devices (token_version bump)
+        logout_all = await client.post(
+            "/api/v1/auth/logout-all",
+            headers={"Authorization": f"Bearer {tok_dev1}"},
+        )
+        assert logout_all.status_code == 200
+
+        assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_dev1}"})).status_code == 401
+        assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_dev2}"})).status_code == 401
+        assert (
+            await client.post(
+                "/api/v1/auth/refresh",
+                headers={"X-Client-Type": "mobile"},
+                json={"refresh_token": ref_dev2},
+            )
+        ).status_code == 401
+
+        # Password reset also bumps token_version cleanly
+        login3 = await client.post(
+            "/api/v1/auth/login",
+            headers={"X-Client-Type": "mobile"},
+            json={"email": "multidev@example.com", "password": "InitPass88!"},
+        )
+        tok_dev3 = login3.json()["access_token"]
+
+        fp = await client.post("/api/v1/auth/forgot-password", json={"email": "multidev@example.com"})
+        reset_code = fp.json()["dev_reset_code"]
+        assert reset_code
+
+        rp = await client.post(
+            "/api/v1/auth/reset-password",
+            json={"email": "multidev@example.com", "code": reset_code, "new_password": "NewStrongPass99!"},
+        )
+        assert rp.status_code == 200
+        assert (await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {tok_dev3}"})).status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_cross_user_isolation_between_users(security_env):
+    from datetime import date
+
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://localhost:8000") as client:
+        reg_a = await client.post(
+            "/api/v1/auth/register",
+            headers={"X-Client-Type": "mobile"},
+            json={
+                "full_name": "Client Alpha",
+                "email": "alpha@example.com",
+                "password": "AlphaPass99!",
+                "accepted_terms": True,
+            },
+        )
+        tok_a = reg_a.json()["access_token"]
+
+        reg_b = await client.post(
+            "/api/v1/auth/register",
+            headers={"X-Client-Type": "mobile"},
+            json={
+                "full_name": "Client Beta",
+                "email": "beta@example.com",
+                "password": "BetaPass99!",
+                "accepted_terms": True,
+            },
+        )
+        tok_b = reg_b.json()["access_token"]
+
+        today_str = date.today().isoformat()
+        meal_a = await client.post(
+            "/api/v1/meals",
+            headers={"Authorization": f"Bearer {tok_a}"},
+            json={
+                "meal_name": "Alpha Private Lunch",
+                "meal_type": "lunch",
+                "date_str": today_str,
+                "items": [
+                    {
+                        "food_name": "Idli",
+                        "quantity_grams": 150,
+                        "calories": 234,
+                        "protein": 6.3,
+                    }
+                ],
+            },
+        )
+        assert meal_a.status_code in (200, 201), meal_a.text
+        meal_id = meal_a.json().get("id") or meal_a.json().get("meal", {}).get("id")
+        assert meal_id
+
+        list_b = await client.get("/api/v1/meals", headers={"Authorization": f"Bearer {tok_b}"})
+        assert list_b.status_code == 200
+        assert all((m.get("id") != meal_id) for m in list_b.json().get("meals", []))
+
+        get_b = await client.get(f"/api/v1/meals/{meal_id}", headers={"Authorization": f"Bearer {tok_b}"})
+        assert get_b.status_code in (403, 404)

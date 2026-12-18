@@ -62,6 +62,7 @@ def create_access_token(
     role: str,
     portal: PortalType,
     expires_delta: timedelta | None = None,
+    token_version: int = 0,
 ) -> str:
     """Create signed JWT access token scoped to portal and role."""
     settings = get_settings()
@@ -72,6 +73,7 @@ def create_access_token(
         "role": role,
         "portal": portal,
         "type": "access",
+        "tv": int(token_version),
         "jti": secrets.token_hex(16),
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),
@@ -84,6 +86,7 @@ def create_refresh_token(
     role: str,
     portal: PortalType,
     expires_delta: timedelta | None = None,
+    token_version: int = 0,
 ) -> str:
     """Create signed JWT refresh token scoped to portal and role."""
     settings = get_settings()
@@ -94,6 +97,7 @@ def create_refresh_token(
         "role": role,
         "portal": portal,
         "type": "refresh",
+        "tv": int(token_version),
         "jti": secrets.token_hex(16),
         "iat": int(now.timestamp()),
         "exp": int(expire.timestamp()),

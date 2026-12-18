@@ -294,7 +294,7 @@ async def update_user_role(
     )
     if res.matched_count == 0:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found.")
-    await revoke_portal_sessions(db, uid)
+    await revoke_portal_sessions(db, uid, bump_token_version=True)
 
     await log_admin_activity(
         db,
@@ -340,7 +340,7 @@ async def delete_user_workflow(
                 }
             },
         ),
-        revoke_portal_sessions(db, uid),
+        revoke_portal_sessions(db, uid, bump_token_version=True),
     )
     await log_admin_activity(
         db,

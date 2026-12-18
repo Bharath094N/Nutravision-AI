@@ -464,6 +464,7 @@ async def delete_my_account(
                     "deleted_at": now,
                     "updated_at": now,
                 },
+                "$inc": {"token_version": 1},
                 "$unset": {
                     "password_reset_code_hash": "",
                     "email_verify_code_hash": "",
