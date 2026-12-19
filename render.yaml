@@ -4,7 +4,7 @@ services:
     runtime: docker
     rootDir: backend
     dockerfilePath: ./Dockerfile
-    plan: starter
+    plan: free
     healthCheckPath: /api/v1/health/ready
     envVars:
       - key: APP_ENV
@@ -23,14 +23,6 @@ services:
         value: "false"
       - key: MOBILE_APP_SCHEME
         value: nutrivision
-      - key: SMTP_HOST
-        sync: false
-      - key: SMTP_USER
-        sync: false
-      - key: SMTP_PASSWORD
-        sync: false
-      - key: EMAIL_FROM
-        sync: false
       - key: COOKIE_SECURE
         value: "true"
       - key: COOKIE_SAMESITE
@@ -43,17 +35,9 @@ services:
         sync: false
       - key: GEMINI_API_KEY
         sync: false
-      - key: OPENAI_API_KEY
-        sync: false
       - key: ENABLE_DEMO_AI_FALLBACK
         value: "false"
       - key: IMAGE_STORAGE_PROVIDER
         value: mongodb
       - key: AUTO_SEED_ON_EMPTY
         value: "true"
-      - key: CLOUDINARY_CLOUD_NAME
-        sync: false
-      - key: CLOUDINARY_API_KEY
-        sync: false
-      - key: CLOUDINARY_API_SECRET
-        sync: false

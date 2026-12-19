@@ -1,6 +1,6 @@
 const CONFIGURED_API = (process.env.NEXT_PUBLIC_API_URL || "").trim().replace(/\/$/, "");
-const DEFAULT_TIMEOUT_MS = 15000;
-const UPLOAD_TIMEOUT_MS = 45000;
+const DEFAULT_TIMEOUT_MS = 50000;
+const UPLOAD_TIMEOUT_MS = 65000;
 
 let cachedCsrfToken = "";
 let inflightRefreshPromise: Promise<boolean> | null = null;
